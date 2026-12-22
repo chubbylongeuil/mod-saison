@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "saisons",
+  "version": "${version}",
+  "name": "Les 4 Saisons",
+  "description": "Été, hiver, printemps et automne en boucle, 15 jours chacun.",
+  "license": "MIT",
+  "environment": "*",
+  "entrypoints": {
+    "main": ["ca.saisons.Saisons", "ca.saisons.Disasters"],
+    "client": ["ca.saisons.client.SaisonsClient"]
+  },
+  "mixins": ["saisons.mixins.json", { "config": "saisons.client.mixins.json", "environment": "client" }],
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "minecraft": "~26.4",
+    "java": ">=25",
+    "fabric-api": "*"
+  }
+}
