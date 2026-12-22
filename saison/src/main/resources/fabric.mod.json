@@ -7,8 +7,8 @@
   "license": "MIT",
   "environment": "*",
   "entrypoints": {
-    "main": ["ca.saisons.Saisons"],
-    "client": ["ca.saisons.client.SaisonsClient"]
+    "main": ["ca.saisons.Saisons", "ca.saisons.Disasters"],
+    "client": ["ca.saisons.client.SaisonsClient", "ca.saisons.client.Ambiance"]
   },
   "mixins": ["saisons.mixins.json", { "config": "saisons.client.mixins.json", "environment": "client" }],
   "depends": {

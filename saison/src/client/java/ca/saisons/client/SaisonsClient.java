@@ -13,7 +13,7 @@ import net.minecraft.world.level.Level;
 public class SaisonsClient implements ClientModInitializer {
     public static int season = -1;
     public static int day;
-    private static boolean daylight;
+    public static boolean daylight;
 
     @Override
     public void onInitializeClient() {
