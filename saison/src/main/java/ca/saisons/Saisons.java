@@ -126,13 +126,17 @@ public class Saisons implements ModInitializer {
                 return 1;
             }));
         }
-        root.then(Commands.literal("jour").requires(admin)
-                .then(Commands.argument("n", IntegerArgumentType.integer(1, DAYS)).executes(ctx -> {
-                    long season = world.ticks / 24000 / DAYS;
-                    world.ticks = (season * DAYS + IntegerArgumentType.getInteger(ctx, "n") - 1) * 24000;
-                    lastDay = -1;
-                    return 1;
-                })));
+                var jour = Commands.literal("jour").requires(admin);
+        for (int i = 1; i <= DAYS; i++) {
+            int n = i;
+            jour.then(Commands.literal(Integer.toString(n)).executes(ctx -> {
+                long season = world.ticks / 24000 / DAYS;
+                world.ticks = (season * DAYS + n - 1) * 24000;
+                lastDay = -1;
+                return 1;
+            }));
+        }
+        root.then(jour);
         return root;
     }
 }
