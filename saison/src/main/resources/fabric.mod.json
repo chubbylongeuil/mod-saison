@@ -10,7 +10,7 @@
     "main": ["ca.saisons.Saisons"],
     "client": ["ca.saisons.client.SaisonsClient"]
   },
-  "mixins": [{ "config": "saisons.client.mixins.json", "environment": "client" }],
+  "mixins": ["saisons.mixins.json", { "config": "saisons.client.mixins.json", "environment": "client" }],
   "depends": {
     "fabricloader": ">=0.20.1",
     "minecraft": "~26.4",

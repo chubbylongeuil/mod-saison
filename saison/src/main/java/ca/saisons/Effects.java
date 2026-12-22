@@ -7,6 +7,7 @@ import java.util.Map;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.network.chat.Component;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
@@ -29,6 +30,8 @@ public class Effects {
     private static final int SLICES = 4;     // un chunk est balayé en 4 ticks
     private static final List<int[]> AROUND = new ArrayList<>(); // du plus proche au plus loin
     private static int cursor;
+    private static boolean blizzardBefore;
+    public static volatile boolean winter; // lu par CropMixin
 
     static {
         for (int x = -RADIUS; x <= RADIUS; x++) {
@@ -50,6 +53,14 @@ public class Effects {
             default -> 0;
         };
         cursor++;
+        winter = season == Saisons.WINTER;
+        // Blizzard les jours 4, 8 et 12 de l'hiver, pendant le premier quart de la journée.
+        boolean blizzard = winter && day % 4 == 3 && world.ticks % 24000 < 6000;
+        if (blizzard && !blizzardBefore) {
+            level.getServer().getPlayerList().broadcastSystemMessage(
+                    Component.literal("Un blizzard se lève ! Mets-toi à l'abri."), false);
+        }
+        blizzardBefore = blizzard;
         RandomSource random = level.getRandom();
         // Le vent change de direction chaque jour.
         Direction wind = Direction.from2DDataValue((int) Math.floorMod(world.ticks / 24000 * 7 + 1, 4L));
@@ -60,6 +71,13 @@ public class Effects {
             int cx = (player.getBlockX() >> 4) + offset[0];
             int cz = (player.getBlockZ() >> 4) + offset[1];
             if (level.hasChunk(cx, cz)) leaves(level, world, cx, cz, fallen, cursor % SLICES);
+            water(level, player, season == Saisons.WINTER, random);
+            if (winter) crackIce(level, player, day, random);
+            if (blizzard) {
+                blizzard(level, player);
+                flakes(level, player, wind, random);
+                flakes(level, player, wind, random);
+            }
             if (season == Saisons.WINTER) {
                 if (cursor % 2 == 0) flakes(level, player, wind, random);
                 if (random.nextInt(80) == 0 && !player.isUnderWater()) breath(level, player);
@@ -76,11 +94,23 @@ public class Effects {
             BlockPos pos = surface(level, x, z);
             BlockState state = level.getBlockState(pos);
 
-            // Toit en pente : la neige glisse et tombe devant le bord du toit.
+            // Toit en escalier : jusqu'à 4 couches, puis le surplus glisse devant le bord.
             BlockState roof = level.getBlockState(pos.below());
-            if (winter && state.isAir() && roof.getBlock() instanceof StairBlock) {
-                slide(level, pos, roof.getValue(BlockStateProperties.HORIZONTAL_FACING).getOpposite());
-                continue;
+            if (winter && roof.getBlock() instanceof StairBlock
+                    && level.getBrightness(LightLayer.BLOCK, pos) < 10) {
+                if (state.isAir()) {
+                    level.setBlock(pos, Blocks.SNOW.defaultBlockState(), FLAGS);
+                    continue;
+                }
+                if (state.is(Blocks.SNOW)) {
+                    int layers = state.getValue(SnowLayerBlock.LAYERS);
+                    if (layers < Math.min(4, max)) {
+                        level.setBlock(pos, state.setValue(SnowLayerBlock.LAYERS, layers + 1), FLAGS);
+                    } else {
+                        slide(level, pos, roof.getValue(BlockStateProperties.HORIZONTAL_FACING).getOpposite());
+                    }
+                    continue;
+                }
             }
 
             // Les torches et autres lumières font fondre la neige.
@@ -102,6 +132,59 @@ public class Effects {
                 level.setBlock(pos, Blocks.SNOW.defaultBlockState(), FLAGS);
             }
         }
+    }
+
+    /** Les lacs gèlent depuis les bords en hiver et dégèlent ensuite. */
+    private static void water(ServerLevel level, ServerPlayer player, boolean winter, RandomSource random) {
+        for (int i = 0; i < 48; i++) {
+            int x = player.getBlockX() + random.nextInt(97) - 48;
+            int z = player.getBlockZ() + random.nextInt(97) - 48;
+            if (!level.hasChunk(x >> 4, z >> 4)) continue;
+            BlockPos pos = new BlockPos(x, level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z) - 1, z);
+            BlockState state = level.getBlockState(pos);
+            // Seulement l'eau d'au moins 2 blocs de profond : la glace des constructions reste intacte.
+            if (!level.getBlockState(pos.below()).is(Blocks.WATER)) continue;
+            if (winter) {
+                if (!state.is(Blocks.WATER) || !state.getFluidState().isSource()) continue;
+                for (Direction side : Direction.Plane.HORIZONTAL) {
+                    BlockPos next = pos.relative(side);
+                    if (level.hasChunk(next.getX() >> 4, next.getZ() >> 4)
+                            && !level.getBlockState(next).is(Blocks.WATER)) {
+                        level.setBlock(pos, Blocks.ICE.defaultBlockState(), 3);
+                        break;
+                    }
+                }
+            } else if (state.is(Blocks.ICE) && level.getBiome(pos).value().getBaseTemperature() >= 0.15f) {
+                level.setBlock(pos, Blocks.WATER.defaultBlockState(), 3);
+            }
+        }
+    }
+
+    /** La glace de début d'hiver est mince : elle craque si on court dessus. */
+    private static void crackIce(ServerLevel level, ServerPlayer player, int day, RandomSource random) {
+        if (day >= 8 || !player.isSprinting() || player.isCreative() || player.isSpectator()) return;
+        BlockPos under = player.blockPosition().below();
+        if (!level.getBlockState(under).is(Blocks.ICE) || !level.getBlockState(under.below()).is(Blocks.WATER)
+                || level.getBiome(under).value().getBaseTemperature() < 0.15f || random.nextInt(10) != 0) {
+            return;
+        }
+        for (BlockPos p : BlockPos.betweenClosed(under.offset(-1, 0, -1), under.offset(1, 0, 1))) {
+            if (level.getBlockState(p).is(Blocks.ICE) && level.getBlockState(p.below()).is(Blocks.WATER)) {
+                level.setBlock(p, Blocks.WATER.defaultBlockState(), 3);
+            }
+        }
+    }
+
+    /** Dehors et loin d'une lumière : on gèle (cœurs) et on a faim plus vite. */
+    private static void blizzard(ServerLevel level, ServerPlayer player) {
+        BlockPos head = BlockPos.containing(player.getX(), player.getEyeY(), player.getZ());
+        if (player.isCreative() || player.isSpectator() || !level.canSeeSky(head)
+                || level.getBrightness(LightLayer.BLOCK, head) >= 10) {
+            return;
+        }
+        // Le jeu retire 2 par tick : +5 donne le givre à l'écran puis les dégâts de gel.
+        if (player.canFreeze()) player.setTicksFrozen(Math.min(200, player.getTicksFrozen() + 5));
+        player.causeFoodExhaustion(0.03f);
     }
 
     /** Le dessus de la colonne : la neige s'il y en a, sinon le premier espace libre. */
