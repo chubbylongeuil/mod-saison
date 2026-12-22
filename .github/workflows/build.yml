@@ -5,6 +5,15 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      - name: Trouver le projet
+        id: projet
+        run: |
+          if [ -z "$(find . -name settings.gradle)" ]; then
+            for z in $(find . -name '*.zip'); do unzip -o "$z" -d projet; done
+          fi
+          f=$(find . -name settings.gradle | head -1)
+          if [ -z "$f" ]; then echo "settings.gradle introuvable"; find . -not -path './.git*'; exit 1; fi
+          echo "dir=$(dirname "$f")" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -13,7 +22,8 @@ jobs:
         with:
           gradle-version: '9.9.4'
       - run: gradle build
+        working-directory: ${{ steps.projet.outputs.dir }}
       - uses: actions/upload-artifact@v4
         with:
           name: mod-saisons
-          path: build/libs/*.jar
+          path: '**/build/libs/*.jar'
