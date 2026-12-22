@@ -117,7 +117,7 @@ public class Saisons implements ModInitializer {
             ctx.getSource().sendSuccess(() -> Component.literal(text), false);
             return 1;
         });
-        var admin = PermissionPredicates.require(Identifier.fromNamespaceAndPath("saisons", "admin"), PermissionLevel.GAMEMASTERS);
+            java.util.function.Predicate<CommandSourceStack> admin = PermissionPredicates.require(Identifier.fromNamespaceAndPath("saisons", "admin"), PermissionLevel.GAMEMASTERS);
         for (int i = 0; i < 4; i++) {
             int season = i;
             root.then(Commands.literal(IDS[i]).requires(admin).executes(ctx -> {
