@@ -16,7 +16,10 @@ public class SeasonColors {
             case Saisons.AUTUMN -> {
                 // Par petits groupes de blocs, pour mélanger orange, rouge et jaune.
                 int i = Math.floorMod((pos.getX() >> 2) * 31 + (pos.getZ() >> 2) * 17 + (pos.getY() >> 3), AUTUMN.length);
-                yield mix(color, AUTUMN[i], (foliage ? 0.95f : 0.45f) * Math.min(1f, (day + 1) / 5f));
+                // Les couleurs commencent en hauteur (y 130 et plus) puis descendent vers la vallée.
+                float delay = Math.max(0f, Math.min(6f, (130 - pos.getY()) / 11f));
+                float strength = Math.max(0f, Math.min(1f, (day + 1 - delay) / 4f));
+                yield mix(color, AUTUMN[i], (foliage ? 0.95f : 0.45f) * strength);
             }
             default -> color;
         };

@@ -7,8 +7,10 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.storage.LevelResource;
@@ -19,6 +21,7 @@ public class World {
 
     public long ticks;
     public final Map<Long, Map<BlockPos, Leaf>> leaves = new HashMap<>();
+    public final Set<BlockPos> litter = new HashSet<>(); // feuilles mortes posées par le mod
     private Path file;
 
     public static long key(int chunkX, int chunkZ) {
@@ -34,6 +37,10 @@ public class World {
             w.ticks = Long.parseLong(lines.get(0));
             for (String line : lines.subList(1, lines.size())) {
                 String[] s = line.split(" ");
+                if (s[0].equals("L")) {
+                    w.litter.add(new BlockPos(Integer.parseInt(s[1]), Integer.parseInt(s[2]), Integer.parseInt(s[3])));
+                    continue;
+                }
                 BlockPos pos = new BlockPos(Integer.parseInt(s[0]), Integer.parseInt(s[1]), Integer.parseInt(s[2]));
                 w.leaves.computeIfAbsent(key(pos.getX() >> 4, pos.getZ() >> 4), k -> new HashMap<>())
                         .put(pos, new Leaf(s[3], Integer.parseInt(s[4])));
@@ -50,6 +57,7 @@ public class World {
         lines.add(Long.toString(ticks));
         leaves.values().forEach(chunk -> chunk.forEach((p, l) ->
                 lines.add(p.getX() + " " + p.getY() + " " + p.getZ() + " " + l.block() + " " + l.distance())));
+        litter.forEach(p -> lines.add("L " + p.getX() + " " + p.getY() + " " + p.getZ()));
         try {
             Path temp = file.resolveSibling("saisons.tmp");
             Files.write(temp, lines, StandardCharsets.UTF_8);

@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.particles.ColorParticleOption;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.network.chat.Component;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -20,6 +21,8 @@ import net.minecraft.world.level.block.SnowLayerBlock;
 import net.minecraft.world.level.block.StairBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.IntegerProperty;
+import net.minecraft.world.level.block.state.properties.Property;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.Vec3;
 
@@ -66,7 +69,13 @@ public class Effects {
         Direction wind = Direction.from2DDataValue((int) Math.floorMod(world.ticks / 24000 * 7 + 1, 4L));
         for (ServerPlayer player : level.getServer().getPlayerList().getPlayers()) {
             if (player.level() != level) continue;
-            snow(level, player, maxSnow, season == Saisons.WINTER, wind, random);
+            snow(level, player, maxSnow, season == Saisons.WINTER, season == Saisons.SPRING ? day : -1, wind, random);
+            if (winter && day < 5) {
+                litter(level, world, player, wind, random);
+                if (cursor % 4 == 0) flyingLeaves(level, player, wind, random);
+            } else if (season == Saisons.SPRING) {
+                cleanLitter(level, world);
+            }
             int[] offset = AROUND.get((cursor / SLICES) % AROUND.size());
             int cx = (player.getBlockX() >> 4) + offset[0];
             int cz = (player.getBlockZ() >> 4) + offset[1];
@@ -85,7 +94,7 @@ public class Effects {
         }
     }
 
-    private static void snow(ServerLevel level, ServerPlayer player, int max, boolean winter,
+    private static void snow(ServerLevel level, ServerPlayer player, int max, boolean winter, int springDay,
                              Direction wind, RandomSource random) {
         for (int i = 0; i < 48; i++) {
             int x = player.getBlockX() + random.nextInt(97) - 48;
@@ -122,7 +131,7 @@ public class Effects {
                     if (layers < drift(level, pos, wind, max)) {
                         level.setBlock(pos, state.setValue(SnowLayerBlock.LAYERS, layers + 1), FLAGS);
                     }
-                } else if (warm || (!cold && layers > max)) {
+                } else if (warm || (!cold && layers > (springDay < 0 ? max : thaw(level, pos, springDay)))) {
                     BlockState next = layers == 1
                             ? Blocks.AIR.defaultBlockState()
                             : state.setValue(SnowLayerBlock.LAYERS, layers - 1);
@@ -130,6 +139,76 @@ public class Effects {
                 }
             } else if (winter && !warm && state.isAir() && Blocks.SNOW.defaultBlockState().canSurvive(level, pos)) {
                 level.setBlock(pos, Blocks.SNOW.defaultBlockState(), FLAGS);
+            }
+        }
+    }
+
+    /** Le dégel monte avec l'altitude ; les endroits à l'ombre fondent en dernier. */
+    private static int thaw(ServerLevel level, BlockPos pos, int day) {
+        int delay = Math.max(0, Math.min(5, (pos.getY() - 70) / 16));
+        for (Direction side : Direction.Plane.HORIZONTAL) {
+            if (wall(level, pos.relative(side).above())) {
+                delay += 3;
+                break;
+            }
+        }
+        return Math.max(0, Math.min(8, 8 - Math.max(0, day - delay) * 3 / 2));
+    }
+
+    /** Pendant la chute, le vent entasse les feuilles mortes contre les murs. */
+    private static void litter(ServerLevel level, World world, ServerPlayer player, Direction wind,
+                               RandomSource random) {
+        for (int i = 0; i < 12; i++) {
+            int x = player.getBlockX() + random.nextInt(65) - 32;
+            int z = player.getBlockZ() + random.nextInt(65) - 32;
+            if (!level.hasChunk(x >> 4, z >> 4) || !world.leaves.containsKey(World.key(x >> 4, z >> 4))) continue;
+            BlockPos pos = surface(level, x, z);
+            BlockState state = level.getBlockState(pos);
+            boolean thinSnow = state.is(Blocks.SNOW) && state.getValue(SnowLayerBlock.LAYERS) == 1;
+            if (!state.isAir() && !thinSnow) continue;
+            int distance = 0;
+            for (int d = 3; d >= 1; d--) {
+                if (wall(level, pos.relative(wind, d))) distance = d;
+            }
+            if (distance == 0 || !Blocks.LEAF_LITTER.defaultBlockState().canSurvive(level, pos)) continue;
+            level.setBlock(pos, pile(5 - distance), FLAGS);
+            world.litter.add(pos);
+        }
+    }
+
+    private static BlockState pile(int amount) {
+        BlockState state = Blocks.LEAF_LITTER.defaultBlockState();
+        for (Property<?> property : state.getProperties()) {
+            if (property instanceof IntegerProperty number && number.getName().equals("segment_amount")) {
+                return state.setValue(number, amount);
+            }
+        }
+        return state;
+    }
+
+    /** Au printemps, on retire seulement les tas que le mod a posés. */
+    private static void cleanLitter(ServerLevel level, World world) {
+        var it = world.litter.iterator();
+        for (int i = 0; i < 20 && it.hasNext(); ) {
+            BlockPos pos = it.next();
+            if (!level.hasChunk(pos.getX() >> 4, pos.getZ() >> 4)) continue;
+            if (level.getBlockState(pos).is(Blocks.LEAF_LITTER)) {
+                level.setBlock(pos, Blocks.AIR.defaultBlockState(), FLAGS);
+            }
+            it.remove();
+            i++;
+        }
+    }
+
+    private static void flyingLeaves(ServerLevel level, ServerPlayer player, Direction wind, RandomSource random) {
+        int[] colors = {0xD9701E, 0xB5341F, 0xE0B02A, 0x8A5A20};
+        for (int i = 0; i < 4; i++) {
+            double x = player.getX() + random.nextDouble() * 20 - 10 - wind.getStepX() * 4;
+            double y = player.getY() + 2 + random.nextDouble() * 6;
+            double z = player.getZ() + random.nextDouble() * 20 - 10 - wind.getStepZ() * 4;
+            if (level.canSeeSky(BlockPos.containing(x, y, z))) {
+                level.sendParticles(ColorParticleOption.create(ParticleTypes.TINTED_LEAVES,
+                        0xFF000000 | colors[random.nextInt(colors.length)]), x, y, z, 1, 0.3, 0.3, 0.3, 0);
             }
         }
     }
